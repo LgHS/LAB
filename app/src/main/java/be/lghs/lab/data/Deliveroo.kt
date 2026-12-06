@@ -36,6 +36,13 @@ data class Delivery(
 object DeliverooRepository {
     private const val URL = "https://lghs.be/deliveroo/?json"
     private const val NEAR_MINUTES = 2
+    /**
+     * Statuts une fois la commande livrée. En retard, Deliveroo remplace « Bon appétit » par
+     * « Toutes nos excuses pour le retard ! Nous allons faire le nécessaire pour éviter que cela
+     * ne se reproduise. » (6/12/2026) : « se reproduise », au passé, et pas « excuses pour le
+     * retard », que Deliveroo pourrait aussi afficher pendant une livraison en retard.
+     */
+    private val DELIVERED_TEXTS = listOf("appétit", "a mis", "livrée", "se reproduise")
     private val MINUTES = Regex("""(\d+)\s*min""", RegexOption.IGNORE_CASE)
 
     suspend fun fetch(): Delivery? = parse(Http.getText(URL))
@@ -50,8 +57,7 @@ object DeliverooRepository {
         val updated = parseDate(field("maj"))
 
         val statusLower = rawStatus.lowercase(Locale.FRENCH)
-        val delivered = window.isEmpty() &&
-            ("appétit" in statusLower || "a mis" in statusLower || "livrée" in statusLower)
+        val delivered = window.isEmpty() && DELIVERED_TEXTS.any { it in statusLower }
         val minutes = etaMinutes(window)
         val near = !delivered && ("proximité" in statusLower || (minutes != null && minutes <= NEAR_MINUTES))
 

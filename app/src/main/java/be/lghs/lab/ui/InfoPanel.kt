@@ -159,7 +159,10 @@ class InfoPanel(
         val visible = d != null && when {
             // L'endpoint renvoie la commande livrée jusqu'à la suivante : 15 min après l'arrivée
             // (heure fournie par lghs.be, sinon moment où l'app l'a vue livrée) puis on masque
-            d.delivered -> nowSec - (d.deliveredEpochSec ?: deliveredSeenAt ?: nowSec) < DELIVERED_SHOWN_SEC
+            // Arrivée = la plus tardive de l'heure estimée et du moment où l'app l'a vue livrée : une
+            // commande livrée en retard reste 15 min, au lieu de disparaître d'un coup
+            d.delivered -> nowSec - (listOfNotNull(d.deliveredEpochSec, deliveredSeenAt).maxOrNull() ?: nowSec) <
+                DELIVERED_SHOWN_SEC
             else -> !isStale(d, nowSec)
         }
         b.deliveryCard.visibility = if (visible) View.VISIBLE else View.GONE

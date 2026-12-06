@@ -108,4 +108,26 @@ class DeliverooTest {
         assertFalse(d.delivered)
         assertNull(d.deliveredEpochSec)
     }
+
+    /** Réponse réelle du 6/12/2026 : livrée avec 45 min de retard, pas de « Bon appétit ». */
+    @Test
+    fun deliveredLate() {
+        val d = DeliverooRepository.parse(
+            """{"restaurant": "Huggys - Liège Passage Lemonnier", "livraison": null,
+               "date_livraison": "2026-12-06", "livraison_debut": null, "livraison_fin": null,
+               "livraison_estimee": "2026-12-06T17:41:19+01:00", "code_livreur": "83",
+               "statut": "Toutes nos excuses pour le retard ! Nous allons faire le nécessaire pour éviter que cela ne se reproduise.",
+               "commande_le": "Commandé le 6 décembre 2026", "maj": "2026-12-06 18:28:42 +0100"}""",
+        )!!
+        assertTrue(d.delivered)
+        assertFalse(d.near)
+        assertEquals(1796575279L, d.deliveredEpochSec) // 17:41:19, heure estimée
+    }
+
+    /** Excuses pour un retard pendant la livraison (créneau encore affiché) : pas encore livrée. */
+    @Test
+    fun lateButStillOnTheWay() {
+        val d = order("Environ 10 minutes", "Toutes nos excuses pour le retard", "2026-09-30 21:10:00 +0200")
+        assertFalse(d.delivered)
+    }
 }
