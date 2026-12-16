@@ -21,6 +21,21 @@ class RtTripTest {
         assertNull(trip(Triple(1, RtTrip.NO_DATA, null)).delayAt(15))
     }
 
+    /** Belgian Mobility (16/12) : retards observés jusqu'à l'arrêt 21, NO_DATA ensuite. */
+    @Test
+    fun noDataAfterObservedDelayKeepsLastDelay() {
+        val bus = trip(Triple(1, RtTrip.NO_DATA, null), Triple(20, 0, 60), Triple(21, 0, 120), Triple(22, RtTrip.NO_DATA, null))
+        assertEquals(120, bus.delayAt(22))
+        assertEquals(120, bus.delayAt(30))
+        assertEquals(60, bus.delayAt(20))
+    }
+
+    @Test
+    fun noDataAfterSkippedStopIgnoresIt() {
+        val bus = trip(Triple(4, 0, 30), Triple(5, RtTrip.SKIPPED, 300), Triple(6, RtTrip.NO_DATA, null))
+        assertEquals(30, bus.delayAt(8))
+    }
+
     /** Bus : un arrêt sans retard après un arrêt avec retard reste inconnu, comme avant. */
     @Test
     fun busWithDelaysUnchanged() {

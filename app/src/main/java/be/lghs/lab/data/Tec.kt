@@ -4,6 +4,7 @@ import be.lghs.lab.Secrets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.io.InputStream
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -21,7 +22,8 @@ data class BusDeparture(
 )
 
 /**
- * Bus TEC en temps réel via l'API GTFS-RT officielle (clé `tec.apiKey` dans local.properties).
+ * Bus TEC en temps réel via le flux GTFS-RT publié par Belgian Mobility (sans clé). L'ancien
+ * flux gtfsrt.tectime.be (clé `tec.apiKey`) ne sert plus que de secours.
  *
  * Le flux ne contient que des *retards* par arrêt, pas d'heures : l'heure réelle =
  * horaire théorique de la course ([TransportConfig.schedule]) + retard.
@@ -31,9 +33,15 @@ data class BusDeparture(
 class TecRepository {
 
     suspend fun fetch(config: TransportConfig, nowSec: Long = System.currentTimeMillis() / 1000): List<BusDeparture> {
-        val key = Secrets.tecApiKey
-        if (key.isBlank()) throw IOException("Clé TEC absente (tec.apiKey, voir Secrets)")
-        val trips = Http.get(URL + key) { GtfsRt.parse(it.readBytes()) }
+        // Le flux couvre toute la Wallonie (~4 Mo) : seules nos courses sont décodées
+        val read = { input: InputStream -> GtfsRt.parse(input.readBytes()) { it in config.schedule } }
+        val trips = try {
+            Http.get(URL, readTimeoutMs = 30_000, accept = PROTOBUF, read = read)
+        } catch (e: IOException) {
+            val key = Secrets.tecApiKey
+            if (key.isBlank()) throw e
+            Http.get(LEGACY_URL + key, accept = PROTOBUF, read = read)
+        }
         val until = nowSec + config.tecWindowMinutes * 60
 
         return withContext(Dispatchers.Default) { departures(config, trips, nowSec, until) }
@@ -100,7 +108,7 @@ class TecRepository {
         "%04d%02d%02d".format(get(Calendar.YEAR), get(Calendar.MONTH) + 1, get(Calendar.DAY_OF_MONTH))
     }
 
-    /** "L0004-19058" → "4" ; tram "L1000-23082" → "T1" (route_short_name du GTFS TEC). */
+    /** "L0004-19058" ou "gr:tec:L0004-19058" → "4" ; tram "L1000-23082" → "T1" (route_short_name du GTFS TEC). */
     private fun lineNumber(routeId: String): String {
         val number = routeId.substringAfterLast(':').substringBefore('-').drop(1).trimStart('0')
         return TRAM_LINES[number] ?: number
@@ -117,7 +125,9 @@ class TecRepository {
     }
 
     private companion object {
-        const val URL = "https://gtfsrt.tectime.be/proto/RealTime/trips?key="
+        const val URL = "https://api-management-opendata-production.azure-api.net/api/gtfs/feed/tec/rt/trip-update?format=protobuf"
+        const val LEGACY_URL = "https://gtfsrt.tectime.be/proto/RealTime/trips?key="
+        const val PROTOBUF = "application/x-protobuf"
         val BRUSSELS: TimeZone = TimeZone.getTimeZone("Europe/Brussels")
         val TRAM_LINES = mapOf("1000" to "T1")
     }
@@ -136,12 +146,16 @@ internal class RtTrip(
     /**
      * Retard applicable à l'arrêt [sequence] : celui de la dernière mise à jour à cette
      * séquence ou avant (règle de propagation GTFS-RT). null = inconnu, ou arrêt non desservi.
+     *
+     * Le flux Belgian Mobility ne publie que les retards observés aux arrêts déjà passés, puis
+     * NO_DATA pour la suite : on y reprend le dernier retard observé. Sans aucune mesure, inconnu.
      */
     fun delayAt(sequence: Int): Int? {
         val update = updates.lastOrNull { it.first <= sequence } ?: return tripDelay
         val (seq, relationship, delay) = update
         return when {
-            relationship == NO_DATA -> null
+            relationship == NO_DATA ->
+                updates.lastOrNull { it.first <= sequence && it.second == SCHEDULED && it.third != null }?.third ?: tripDelay
             relationship == SKIPPED -> if (seq == sequence) null else delay
             else -> delay ?: tripDelay ?: if (noPrediction) 0 else null
         }
@@ -154,6 +168,7 @@ internal class RtTrip(
     private val noPrediction = tripDelay == null && updates.none { it.third != null }
 
     companion object {
+        const val SCHEDULED = 0
         const val SKIPPED = 1
         const val NO_DATA = 2
     }
@@ -164,24 +179,28 @@ internal class RtTrip(
  * FeedMessage.entity=2 · FeedEntity.trip_update=3 · TripUpdate.trip=1, stop_time_update=2, delay=5
  * TripDescriptor.trip_id=1, start_date=3, schedule_relationship=4, route_id=5
  * StopTimeUpdate.stop_sequence=1, arrival=2, departure=3, schedule_relationship=5 · StopTimeEvent.delay=1
+ *
+ * Belgian Mobility préfixe les identifiants ("gt:tec:" pour les courses) : retiré ici pour
+ * retrouver les trip_id du GTFS TEC. Seules les courses acceptées par [keep] sont décodées.
  */
 internal object GtfsRt {
     private const val TRIP_CANCELED = 3L
+    private const val TRIP_PREFIX = "gt:tec:"
 
-    fun parse(bytes: ByteArray): List<RtTrip> {
+    fun parse(bytes: ByteArray, keep: (String) -> Boolean = { true }): List<RtTrip> {
         val trips = mutableListOf<RtTrip>()
         val feed = ProtoReader(bytes)
         while (feed.next()) {
             if (feed.field != 2) { feed.skip(); continue }
             val entity = feed.message()
             while (entity.next()) {
-                if (entity.field == 3) trips += readTripUpdate(entity.message()) else entity.skip()
+                if (entity.field == 3) readTripUpdate(entity.message(), keep)?.let { trips += it } else entity.skip()
             }
         }
         return trips
     }
 
-    private fun readTripUpdate(tu: ProtoReader): RtTrip {
+    private fun readTripUpdate(tu: ProtoReader, keep: (String) -> Boolean): RtTrip? {
         var tripId = ""
         var routeId = ""
         var startDate = ""
@@ -192,12 +211,14 @@ internal object GtfsRt {
             1 -> {
                 val trip = tu.message()
                 while (trip.next()) when (trip.field) {
-                    1 -> tripId = trip.string()
+                    1 -> tripId = trip.string().removePrefix(TRIP_PREFIX)
                     3 -> startDate = trip.string()
                     4 -> canceled = trip.varint() == TRIP_CANCELED
                     5 -> routeId = trip.string()
                     else -> trip.skip()
                 }
+                // Le descripteur précède les arrêts : une course étrangère n'est pas décodée
+                if (!keep(tripId)) return null
             }
             2 -> {
                 val stu = tu.message()

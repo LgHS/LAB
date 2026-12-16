@@ -10,8 +10,11 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Réponse HTTP autre que 200 : le code permet de distinguer « absent » (404) d'une vraie panne. */
-class HttpStatusException(val code: Int, url: String) : IOException("HTTP $code $url")
+/**
+ * Réponse HTTP autre que 200 : le code permet de distinguer « absent » (404) d'une vraie panne.
+ * Le message omet les paramètres de l'URL, qui portent parfois une clé ou un jeton (TEC, Nuki).
+ */
+class HttpStatusException(val code: Int, url: String) : IOException("HTTP $code ${url.substringBefore('?')}")
 
 object Http {
     private const val USER_AGENT = "little-android-brother/0.3 (Android; +https://lghs.be)"

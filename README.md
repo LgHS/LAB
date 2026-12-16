@@ -21,7 +21,7 @@ Les secrets ne sont pas dans l'APK (dépôt et releases publics). Fichier `secre
 jamais dans ce dépôt :
 
 ```properties
-tec.apiKey=…                          # clé GTFS-RT TEC (https://gtfsrt.tectime.be)
+tec.apiKey=…                          # optionnel : clé de l'ancien flux TEC (gtfsrt.tectime.be), secours seulement
 camera.porte=rtsps://…:7441/…?enableSrtp   # URLs RTSPS UniFi Protect (contiennent le jeton)
 camera.sas=rtsps://…:7441/…?enableSrtp
 nuki.token=…                          # jeton de l'API HTTP du bridge Nuki (état de la porte)
@@ -117,7 +117,12 @@ GitHub. L'app le relit au démarrage puis toutes les heures, sans réinstallatio
 
 Trouver un quai : `stops.txt` du [GTFS TEC](https://opendata.tec-wl.be/Current%20GTFS/).
 
-Le flux temps réel TEC ne contient que des retards : l'app a besoin de l'horaire théorique
+Le temps réel vient du flux GTFS-RT TEC publié par Belgian Mobility, sans clé
+(`api-management-opendata-production.azure-api.net/api/gtfs/feed/tec/rt/trip-update?format=protobuf`,
+~4 Mo pour toute la Wallonie, seules nos courses sont décodées). Il ne donne que les retards
+observés aux arrêts déjà passés : pour les arrêts suivants, l'app reprend le dernier retard observé.
+Un bus sans aucune mesure n'est pas affiché. L'ancien flux gtfsrt.tectime.be (clé `tec.apiKey`)
+sert de secours. Le flux ne contient que des retards : l'app a besoin de l'horaire théorique
 des quais. La GitHub Action [`dashboard-tec.yml`](.github/workflows/dashboard-tec.yml) le
 régénère (`dashboard/tec_*.csv`, `generated.json`, **à ne pas éditer**) à chaque modification
 de `transport.json` et chaque lundi. Après un push, attendre la fin de l'Action (onglet
@@ -174,7 +179,7 @@ long sur OK. La touche Retour ne quitte pas l'écran d'accueil.
 | Porte | Bridge Nuki, `/lockState` (vert : verrouillée et fermée, sinon cadre rouge ; son `res/raw/porte.mp3` une fois après 5 min hors de cet état) | 5 s |
 | Livraison | [lghs.be/deliveroo](https://lghs.be/deliveroo/?json) : code livreur, décompte, « proche » en évidence avec le son `res/raw/deliveroo.mp3` (une fois par commande) ; commande livrée masquée 15 min après `livraison_estimee` | 15 s |
 | Musique | moOde : MPD (`idle`) + renderers Spotify/AirPlay/Deezer | instantané / 2 s |
-| Bus | GTFS-RT TEC (retards) + horaires générés | 30 s |
+| Bus | GTFS-RT TEC via Belgian Mobility (retards observés) + horaires générés | 30 s |
 | Trains | [iRail](https://api.irail.be), trajet par trajet, 3 essais à 5 s d'écart ; heure réelle (retard compris) ; train supprimé barré, le suivant du même trajet juste en dessous (« ↳ ») ; derniers trains gardés en cas d'erreur, même après un redémarrage (`trains.json`), « pas à jour depuis » après 5 min | 60 s |
 | Météo | [Open-Meteo](https://open-meteo.com) ; sans commande Deliveroo, carte agrandie avec la pluie des 2 prochaines heures au quart d'heure (mm prévus) | 10 min |
 | Statut du space | [SpaceAPI](https://spaceapi.lghs.be/) : feu tricolore Fermé / Membres / Ouvert (`open`, `open_to_visitors`) | 60 s |
