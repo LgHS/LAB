@@ -4,6 +4,9 @@ name: Dashboard – horaires TEC
 
 on:
   push:
+    # Sans filtre de branche, un push de tag (release) lance aussi ce workflow : GitHub
+    # n'applique pas `paths` aux tags, et le commit échoue en HEAD détachée
+    branches: [main]
     paths:
       - dashboard/transport.json
       - tools/extract_tec_schedule.py
