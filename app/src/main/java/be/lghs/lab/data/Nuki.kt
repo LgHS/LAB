@@ -5,16 +5,29 @@ import be.lghs.lab.Secrets
 import org.json.JSONObject
 import java.io.IOException
 
-/** État de la porte d'entrée : OK seulement si verrouillée ET porte fermée. */
-data class DoorStatus(val ok: Boolean, val label: String)
+/**
+ * État de la porte d'entrée : OK seulement si verrouillée ET porte fermée. [lock] et [door] :
+ * codes bruts du bridge (state, doorsensorState), -1 = inconnu.
+ */
+data class DoorStatus(val ok: Boolean, val label: String, val lock: Int = -1, val door: Int = -1)
+
+/**
+ * La porte vient d'être déverrouillée, ouverte (gâche) ou poussée entre deux lectures du
+ * bridge : quelqu'un entre peut-être, le journal Nuki Web dira qui. Rien au premier relevé.
+ */
+fun doorActivity(previous: DoorStatus?, current: DoorStatus): Boolean {
+    if (previous == null || (previous.lock == current.lock && previous.door == current.door)) return false
+    return current.lock != NukiRepository.LOCKED || current.door == NukiRepository.DOOR_OPENED
+}
 
 /**
  * Bridge Nuki, `/lockState` : état lu en direct sur la serrure (Bluetooth). Ça la réveille à
  * chaque appel, sans conséquence ici : les serrures du LgHS sont sur secteur.
  */
 object NukiRepository {
-    private const val LOCKED = 1
+    internal const val LOCKED = 1
     private const val DOOR_CLOSED = 2
+    internal const val DOOR_OPENED = 3
 
     private const val SMART_LOCK = 4 // deviceType : Smart Lock 3.0 / 4
 
@@ -30,12 +43,12 @@ object NukiRepository {
     internal fun parse(state: JSONObject): DoorStatus {
         val lock = state.optInt("state", -1)
         val door = state.optInt("doorsensorState", -1)
-        if (lock == LOCKED && door == DOOR_CLOSED) return DoorStatus(ok = true, label = "🔒  Fermée")
+        if (lock == LOCKED && door == DOOR_CLOSED) return DoorStatus(ok = true, label = "🔒  Fermée", lock = lock, door = door)
 
         val problems = buildList {
             when (door) {
                 DOOR_CLOSED -> Unit
-                3 -> add("Porte ouverte")
+                DOOR_OPENED -> add("Porte ouverte")
                 240 -> add("Capteur forcé")
                 else -> add("Capteur porte ?")
             }
@@ -48,7 +61,7 @@ object NukiRepository {
                 else -> add("Serrure ?")
             }
         }
-        return DoorStatus(ok = false, label = problems.joinToString(" · "))
+        return DoorStatus(ok = false, label = problems.joinToString(" · "), lock = lock, door = door)
     }
 }
 
