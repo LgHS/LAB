@@ -21,7 +21,7 @@ Les secrets ne sont pas dans l'APK (dépôt et releases publics). Fichier `secre
 jamais dans ce dépôt :
 
 ```properties
-tec.apiKey=…                          # optionnel : clé de l'ancien flux TEC (gtfsrt.tectime.be), secours seulement
+tec.apiKey=…                          # clé Belgian Mobility (abonnement Standard gratuit), temps réel TEC
 camera.porte=rtsps://…:7441/…?enableSrtp   # URLs RTSPS UniFi Protect (contiennent le jeton)
 camera.sas=rtsps://…:7441/…?enableSrtp
 nuki.token=…                          # jeton de l'API HTTP du bridge Nuki (état de la porte)
@@ -117,13 +117,17 @@ GitHub. L'app le relit au démarrage puis toutes les heures, sans réinstallatio
 
 Trouver un quai : `stops.txt` du [GTFS TEC](https://opendata.tec-wl.be/Current%20GTFS/).
 
-Le temps réel vient du flux GTFS-RT TEC publié par Belgian Mobility, sans clé
+Le temps réel vient du flux GTFS-RT TEC publié par Belgian Mobility
 (`api-management-opendata-production.azure-api.net/api/gtfs/feed/tec/rt/trip-update?format=protobuf`,
-~4 Mo pour toute la Wallonie, seules nos courses sont décodées). Il ne donne que les retards
-observés aux arrêts déjà passés : pour les arrêts suivants, l'app reprend le dernier retard observé.
-Un bus sans aucune mesure n'est pas affiché. L'ancien flux gtfsrt.tectime.be (clé `tec.apiKey`)
-sert de secours. Le flux ne contient que des retards : l'app a besoin de l'horaire théorique
-des quais. La GitHub Action [`dashboard-tec.yml`](.github/workflows/dashboard-tec.yml) le
+~4 Mo pour toute la Wallonie, seules nos courses sont décodées). Clé `tec.apiKey` envoyée dans
+l'en-tête `bmc-partner-key` : abonnement Standard gratuit sur le
+[portail Belgian Mobility](https://api-management-opendata-production.developer.azure-api.net/apis),
+12 000 appels par jour (l'app en fait 2 880). Sans clé, le quota anonyme partagé saute en
+quelques heures. Quota dépassé : l'app attend le délai `Retry-After` du serveur.
+Le flux ne donne que les retards observés aux arrêts déjà passés : pour les arrêts suivants,
+l'app reprend le dernier retard observé. Un bus sans aucune mesure n'est pas affiché.
+Temps réel indisponible : le tram reste affiché à l'horaire théorique, avec un message.
+Le flux ne contient que des retards : l'app a besoin de l'horaire théorique des quais. La GitHub Action [`dashboard-tec.yml`](.github/workflows/dashboard-tec.yml) le
 régénère (`dashboard/tec_*.csv`, `generated.json`, **à ne pas éditer**) à chaque modification
 de `transport.json` et chaque lundi. Après un push, attendre la fin de l'Action (onglet
 Actions) : sans horaires, les bus d'un nouveau quai n'apparaissent pas.

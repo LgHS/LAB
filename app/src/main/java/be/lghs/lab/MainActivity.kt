@@ -114,7 +114,8 @@ class MainActivity : AppCompatActivity() {
                     info.showSpace(SpaceApiRepository.fetch())
                 }
                 poll("TEC", everyMs = 30_000, onError = { transport.showBusError("TEC indisponible", nowSec()) }) {
-                    transport.showBuses(tec.fetch(transportConfig.awaitConfig()), nowSec())
+                    val board = tec.fetch(transportConfig.awaitConfig())
+                    transport.showBuses(board.departures, nowSec(), if (board.realtime) null else "TEC temps réel indisponible : tram à l'heure prévue")
                 }
                 // Un trajet à la fois : un 504 iRail sur l'un n'empêche pas la mise à jour des autres
                 poll("SNCB", everyMs = 60_000) {

@@ -87,13 +87,14 @@ class TransportPanel(private val b: PanelTransportBinding, scope: LifecycleCorou
         scope.launch { autoScroll() }
     }
 
-    fun showBuses(list: List<BusDeparture>, nowSec: Long) {
+    /** [notice] : message affiché sous la liste (temps réel indisponible), null sinon. */
+    fun showBuses(list: List<BusDeparture>, nowSec: Long, notice: String? = null) {
         buses = list.map {
             Row(it.epochSec, it.line, false, it.destination.ifEmpty { "Ligne ${it.line}" }, it.stop,
                 it.delaySec, canceled = false, last = it.last, minutesFromSpace = it.minutesFromSpace,
                 travelMode = it.travelMode)
         }
-        busError = null
+        busError = notice
         render(nowSec)
     }
 

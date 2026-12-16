@@ -1,5 +1,6 @@
 package be.lghs.lab.data
 
+import android.util.Log
 import be.lghs.lab.Secrets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,9 +22,13 @@ data class BusDeparture(
     val travelMode: TravelMode = TravelMode.FOOT,
 )
 
+/** Départs TEC ; [realtime] faux = temps réel indisponible, tram seul à l'horaire théorique. */
+class TecBoard(val departures: List<BusDeparture>, val realtime: Boolean)
+
 /**
- * Bus TEC en temps réel via le flux GTFS-RT publié par Belgian Mobility (sans clé). L'ancien
- * flux gtfsrt.tectime.be (clé `tec.apiKey`) ne sert plus que de secours.
+ * Bus TEC en temps réel via le flux GTFS-RT publié par Belgian Mobility, clé `tec.apiKey`
+ * (abonnement Standard gratuit : 12 000 appels par jour). Sans clé, le quota anonyme
+ * partagé est épuisé en quelques heures.
  *
  * Le flux ne contient que des *retards* par arrêt, pas d'heures : l'heure réelle =
  * horaire théorique de la course ([TransportConfig.schedule]) + retard.
@@ -32,19 +37,33 @@ data class BusDeparture(
  */
 class TecRepository {
 
-    suspend fun fetch(config: TransportConfig, nowSec: Long = System.currentTimeMillis() / 1000): List<BusDeparture> {
-        // Le flux couvre toute la Wallonie (~4 Mo) : seules nos courses sont décodées
-        val read = { input: InputStream -> GtfsRt.parse(input.readBytes()) { it in config.schedule } }
-        val trips = try {
-            Http.get(URL, readTimeoutMs = 30_000, accept = PROTOBUF, read = read)
+    /** Quota dépassé : pas de nouvel appel avant cette heure (Retry-After du serveur). */
+    private var pausedUntilSec = 0L
+
+    /**
+     * Temps réel indisponible (panne, quota) : pas d'exception, le tram reste affiché à
+     * l'horaire théorique et [TecBoard.realtime] le signale.
+     */
+    suspend fun fetch(config: TransportConfig, nowSec: Long = System.currentTimeMillis() / 1000): TecBoard {
+        val trips = if (nowSec < pausedUntilSec) null else try {
+            realtime(config)
         } catch (e: IOException) {
-            val key = Secrets.tecApiKey
-            if (key.isBlank()) throw e
-            Http.get(LEGACY_URL + key, accept = PROTOBUF, read = read)
+            if (e is HttpStatusException && e.retryAfterSec != null) pausedUntilSec = nowSec + e.retryAfterSec
+            Log.w(TAG, "temps réel indisponible : ${e.message}")
+            null
         }
         val until = nowSec + config.tecWindowMinutes * 60
+        val departures = withContext(Dispatchers.Default) { departures(config, trips.orEmpty(), nowSec, until) }
+        return TecBoard(departures, realtime = trips != null)
+    }
 
-        return withContext(Dispatchers.Default) { departures(config, trips, nowSec, until) }
+    private suspend fun realtime(config: TransportConfig): List<RtTrip> {
+        val key = Secrets.tecApiKey
+        val headers = if (key.isBlank()) emptyMap() else mapOf(KEY_HEADER to key)
+        // Le flux couvre toute la Wallonie (~4 Mo) : seules nos courses sont décodées
+        return Http.get(URL, readTimeoutMs = 30_000, accept = PROTOBUF, headers = headers) { input: InputStream ->
+            GtfsRt.parse(input.readBytes()) { it in config.schedule }
+        }
     }
 
     internal fun departures(config: TransportConfig, trips: List<RtTrip>, nowSec: Long, until: Long): List<BusDeparture> {
@@ -126,7 +145,8 @@ class TecRepository {
 
     private companion object {
         const val URL = "https://api-management-opendata-production.azure-api.net/api/gtfs/feed/tec/rt/trip-update?format=protobuf"
-        const val LEGACY_URL = "https://gtfsrt.tectime.be/proto/RealTime/trips?key="
+        const val KEY_HEADER = "bmc-partner-key"
+        const val TAG = "TEC"
         const val PROTOBUF = "application/x-protobuf"
         val BRUSSELS: TimeZone = TimeZone.getTimeZone("Europe/Brussels")
         val TRAM_LINES = mapOf("1000" to "T1")
