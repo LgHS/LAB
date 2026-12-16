@@ -25,7 +25,6 @@ tec.apiKey=…                          # clé Belgian Mobility (abonnement Stan
 camera.porte=rtsps://…:7441/…?enableSrtp   # URLs RTSPS UniFi Protect (contiennent le jeton)
 camera.sas=rtsps://…:7441/…?enableSrtp
 nuki.token=…                          # jeton de l'API HTTP du bridge Nuki (état de la porte)
-nukiweb.token=…                       # jeton Nuki Web, lecture seule du journal (scope smartlock.log) : qui a ouvert
 ```
 
 À déposer une fois sur la box, puis redémarrer l'app :
@@ -182,7 +181,6 @@ long sur OK. La touche Retour ne quitte pas l'écran d'accueil.
 |---|---|---|
 | Caméras | UniFi Protect, RTSP (port 7447, converti depuis l'URL RTSPS) | continu |
 | Porte | Bridge Nuki, `/lockState` (vert : verrouillée et fermée, sinon cadre rouge ; son `res/raw/porte.mp3` une fois après 5 min hors de cet état) | 5 s |
-| Accueil | Journal [Nuki Web](https://web.nuki.io) de « HS Rue » (le bridge local ne dit pas qui a ouvert) : à chaque ouverture par l'app ou le clavier, « WELCOME » + nom de l'autorisation Nuki en plein écran, avec étincelles (~7 s). Journal lu seulement quand le bridge voit la porte se déverrouiller ou s'ouvrir (au plus 6 lectures sur une minute, arrêt dès que le nom est trouvé). Ouvertures manuelles, bouton de la serrure et actions automatiques ignorés ; pas de rejeu de l'historique au démarrage, ni d'annonce de plus de 3 min | à chaque ouverture |
 | Livraison | [lghs.be/deliveroo](https://lghs.be/deliveroo/?json) : code livreur, décompte, « proche » en évidence avec le son `res/raw/deliveroo.mp3` (une fois par commande) ; commande livrée masquée 15 min après `livraison_estimee` | 15 s |
 | Musique | moOde : MPD (`idle`) + renderers Spotify/AirPlay/Deezer | instantané / 2 s |
 | Bus | GTFS-RT TEC via Belgian Mobility (retards observés) + horaires générés | 30 s |

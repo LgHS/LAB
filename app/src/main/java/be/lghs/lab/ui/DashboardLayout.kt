@@ -72,7 +72,7 @@ class DashboardLayout @JvmOverloads constructor(
         R.id.tile_sas -> sas
         R.id.panel_info -> info
         R.id.panel_transport -> transport
-        R.id.wallpaper, R.id.welcome -> full
+        R.id.wallpaper -> full
         else -> null
     }
 

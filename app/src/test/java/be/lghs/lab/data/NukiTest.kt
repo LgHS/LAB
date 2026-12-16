@@ -32,16 +32,6 @@ class NukiTest {
     }
 
     @Test
-    fun activityWhenUnlockedOrOpened() {
-        val locked = NukiRepository.parse(state(lock = 1, door = 2))
-        assertFalse(doorActivity(null, NukiRepository.parse(state(lock = 3, door = 2)))) // premier relevé
-        assertFalse(doorActivity(locked, locked))
-        assertTrue(doorActivity(locked, NukiRepository.parse(state(lock = 5, door = 2)))) // gâche ouverte
-        assertTrue(doorActivity(locked, NukiRepository.parse(state(lock = 1, door = 3)))) // porte poussée
-        assertFalse(doorActivity(NukiRepository.parse(state(lock = 3, door = 2)), locked)) // reverrouillage
-    }
-
-    @Test
     fun anyOtherStateIsAlert() {
         for (lock in listOf(0, 2, 3, 4, 5, 6, 7, 254, 255)) assertFalse(NukiRepository.parse(state(lock, 2)).ok)
         for (door in listOf(0, 1, 3, 4, 5, 16, 240, 255)) assertFalse(NukiRepository.parse(state(1, door)).ok)

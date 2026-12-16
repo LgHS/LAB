@@ -30,8 +30,6 @@ object Secrets {
     val cameraSas get() = get("camera.sas", BuildConfig.CAMERA_SAS_URL)
     val tecApiKey get() = get("tec.apiKey", BuildConfig.TEC_API_KEY)
     val nukiToken get() = get("nuki.token", BuildConfig.NUKI_TOKEN)
-    /** Nuki Web, lecture seule du journal (qui a ouvert) : uniquement sur la box, jamais compilé. */
-    val nukiWebToken get() = get("nukiweb.token", "")
 
     private fun get(key: String, fallback: String) = props.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() } ?: fallback
 

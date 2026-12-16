@@ -16,10 +16,6 @@ import be.lghs.lab.data.DeliverooRepository
 import be.lghs.lab.data.DoorAlarm
 import be.lghs.lab.data.MpdClient
 import be.lghs.lab.data.NukiRepository
-import be.lghs.lab.data.DoorStatus
-import be.lghs.lab.data.NukiWebRepository
-import be.lghs.lab.data.WelcomeDetector
-import be.lghs.lab.data.doorActivity
 import be.lghs.lab.data.RendererClient
 import be.lghs.lab.data.TecRepository
 import be.lghs.lab.data.TransportConfigRepository
@@ -35,10 +31,8 @@ import be.lghs.lab.ui.Chime
 import be.lghs.lab.ui.InfoPanel
 import be.lghs.lab.ui.MusicPanel
 import be.lghs.lab.ui.TransportPanel
-import be.lghs.lab.ui.WelcomeOverlay
 import be.lghs.lab.update.Updater
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onStart
@@ -54,7 +48,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var transportConfig: TransportConfigRepository
     private lateinit var trainCache: TrainCache
     private lateinit var chime: Chime
-    private lateinit var welcome: WelcomeOverlay
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,7 +63,6 @@ class MainActivity : AppCompatActivity() {
         trainCache = TrainCache(java.io.File(filesDir, "trains.json"))
         transport.restoreTrains(trainCache.load(), nowSec())
         transportConfig = TransportConfigRepository(this)
-        welcome = WelcomeOverlay(binding.welcome, binding.welcomeParticles, binding.welcomeTitle, binding.welcomeLine, binding.welcomeName)
 
         // Tout ne tourne que quand l'app est visible
         lifecycleScope.launch {
@@ -105,21 +97,12 @@ class MainActivity : AppCompatActivity() {
                 // Le bridge rate parfois une lecture Bluetooth : on garde le dernier état connu
                 // et on n'affiche « Nuki ? » qu'après 3 échecs d'affilée (15 s)
                 var nukiFailures = 0
-                var lastDoor: DoorStatus? = null
-                var welcomeJob: Job? = null
-                val welcomeDetector = WelcomeDetector(startedAtSec = nowSec())
                 val doorAlarm = DoorAlarm(afterSec = Config.DOOR_ALERT_AFTER_SEC)
                 poll("Nuki", everyMs = 5_000, onError = { if (++nukiFailures >= 3) binding.tilePorte.showDoor(null) }) {
                     val door = NukiRepository.fetch()
                     binding.tilePorte.showDoor(door)
                     nukiFailures = 0
                     if (doorAlarm.update(door, nowSec())) chime.play(R.raw.porte)
-                    // La porte bouge : le journal Nuki Web dira qui (le bridge ne le dit pas)
-                    if (doorActivity(lastDoor, door)) {
-                        welcomeJob?.cancel()
-                        welcomeJob = launch { lookForWelcome(welcomeDetector) }
-                    }
-                    lastDoor = door
                 }
                 poll("Deliveroo", everyMs = 15_000) {
                     info.showDelivery(DeliverooRepository.fetch(), nowSec())
@@ -242,31 +225,6 @@ class MainActivity : AppCompatActivity() {
         return null
     }
 
-    /**
-     * Après un mouvement de la porte : l'ouverture met quelques secondes à arriver dans le
-     * journal Nuki Web. Quelques lectures sur une minute, arrêt dès qu'un nom est trouvé.
-     */
-    private suspend fun lookForWelcome(detector: WelcomeDetector) {
-        var elapsedMs = 0L
-        for (atMs in WELCOME_LOOKUPS_MS) {
-            delay(atMs - elapsedMs)
-            elapsedMs = atMs
-            val openings = try {
-                detector.newOpenings(NukiWebRepository.fetch(), nowSec())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("Dashboard", "Nuki Web: ${e.message}")
-                emptyList()
-            }
-            if (openings.isNotEmpty()) {
-                Log.i("Dashboard", "Accueil : ouverture trouvée dans le journal Nuki Web après ${atMs / 1000} s")
-                openings.forEach { welcome.show(it.name) }
-                return
-            }
-        }
-    }
-
     private fun hideSystemBars() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -278,7 +236,5 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         const val SNCB_ATTEMPTS = 3
         const val SNCB_RETRY_MS = 5_000L
-        /** Lectures du journal Nuki Web après un mouvement de la porte (depuis ce mouvement). */
-        val WELCOME_LOOKUPS_MS = listOf(2_000L, 5_000L, 10_000L, 20_000L, 35_000L, 60_000L)
     }
 }
